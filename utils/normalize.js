@@ -58,7 +58,7 @@ const CHINESE_SOURCES = { "zh-hk": "zh", zh: "zh-hk" };
  * @param {Object} values - language map
  * @returns {Object}
  */
-function completeLanguages(values) {
+export function completeLanguages(values) {
   for (const [target, source] of Object.entries(CHINESE_SOURCES)) {
     if (values[target] == null && values[source] != null) {
       values[target] = convertTo(values[source], target);
@@ -74,7 +74,15 @@ function completeLanguages(values) {
  * @returns {Object.<string, string>} e.g. { "zh-hk": "zh" }
  */
 export function convertedLanguages(property) {
-  const values = languageValues(property) ?? {};
+  return convertedMapLanguages(languageValues(property) ?? {});
+}
+
+/**
+ * Like convertedLanguages, for a plain language map, e.g. { zh: "…" }.
+ * @param {Object} values - language map before completeLanguages
+ * @returns {Object.<string, string>}
+ */
+export function convertedMapLanguages(values) {
   const result = {};
   for (const [target, source] of Object.entries(CHINESE_SOURCES)) {
     if (values[target] == null && hasHan(values[source])) result[target] = source;
