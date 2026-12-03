@@ -3,7 +3,8 @@ import { localizeObject } from "../utils/helper.js";
 import { normalizeLang } from "../utils/languages.js";
 import { queryItems } from "../query/items.js";
 import { parseSearch } from "../query/search.js";
-import { getItemDetails } from "../store/media.js";
+import { NO_DETAILS, getItemDetails } from "../store/media.js";
+import { resolveStory } from "../utils/story.js";
 import { omekaRequestCount } from "../omeka/client.js";
 import { fullSync, getSnapshot, onSwap } from "../store/sync.js";
 import { cacheKey, sendCached, sendJson } from "./cache.js";
@@ -107,23 +108,36 @@ export function routes(server) {
       details = await getItemDetails(record);
     } catch (err) {
       console.error(`Failed to fetch media of item ${id}:`, err);
-      details = { media: null, html: null, convertedFrom: {} };
+      details = NO_DETAILS;
       complete = false;
     }
 
     const snapshot = getSnapshot();
+    const current = snapshot.records.get(id);
     const body = () =>
       withConvertedFrom(
         localizeObject(
-          { ...snapshot.fullItem(id), media: details.media, html: details.html },
+          {
+            ...snapshot.fullItem(id),
+            media: details.media,
+            html: details.html,
+            // references are resolved against the current snapshot, so they
+            // follow edits of the referenced items
+            story:
+              current.story &&
+              resolveStory(current.story, {
+                item: (ref) => snapshot.storyItem(ref),
+                media: (ref) => details.storyMedia[ref],
+                title: current.title,
+              }),
+          },
           lang,
         ),
-        { ...details.convertedFrom, ...record.convertedFrom },
+        { ...details.convertedFrom, ...current.convertedFrom },
         lang,
       );
 
     // don't cache responses without media, or with media of an outdated item
-    const current = snapshot.records.get(id);
     if (!complete || current?.modified !== record.modified) {
       return current ? sendJson(reply, body()) : notFound(reply);
     }
