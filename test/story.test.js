@@ -1,0 +1,201 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildSnapshot } from "../store/snapshot.js";
+import { itemDetails } from "../store/media.js";
+import { queryItems } from "../query/items.js";
+import { localizeObject } from "../utils/helper.js";
+import { normalizeStoryMedia, resolveStory, stripMarkdown } from "../utils/story.js";
+import { rawItem } from "./fixture.js";
+
+const STORY_ITEM = 1;
+const LINKED = 2;
+const MISSING_ITEM = 999;
+const OWN_FILE = 10;
+const OWN_HTML = 11;
+const OTHER_FILE = 12;
+const MISSING_MEDIA = 998;
+
+const story = {
+  theme: "light",
+  blocks: [
+    { type: "header", data: { layout: "compact", subtitle: { en: "A subtitle" }, media: { "o:id": OWN_FILE } } },
+    {
+      type: "gallery",
+      data: {
+        layout: "justified",
+        media: [{ "o:id": OWN_HTML }, { "o:id": OTHER_FILE }, { "o:id": MISSING_MEDIA }],
+      },
+    },
+    {
+      type: "text",
+      data: { text: { zh: "关于头发的故事", en: "A *story* about [hair](https://example.org)^[a footnote]" } },
+    },
+    { type: "linked_resources", data: { layout: "list", items: [{ "o:id": LINKED }, { "o:id": MISSING_ITEM }] } },
+    { type: "media", data: { layout: "default", show_title: true } },
+    { type: "future_block", data: { anything: [1, 2] } },
+  ],
+};
+
+const items = [
+  rawItem({
+    id: STORY_ITEM,
+    title: { en: "Story item", zh: "故事" },
+    media: [OWN_FILE, OWN_HTML],
+    story,
+  }),
+  rawItem({ id: LINKED, title: "Linked item", description: { en: "Linked description" } }),
+];
+const snapshot = buildSnapshot(items);
+const record = snapshot.records.get(STORY_ITEM);
+
+const rawMedia = [
+  {
+    "o:id": OWN_FILE,
+    "o:renderer": "file",
+    "o:media_type": "image/webp",
+    "o:source": "photo.webp",
+    "o:original_url": "https://files/original/photo.webp",
+    "o:alt_text": "",
+    thumbnail_display_urls: { medium: "https://files/medium/photo.jpg", large: "https://files/large/photo.jpg" },
+    "dcterms:title": [{ "@value": "A photo", "@language": "en" }],
+    "dcterms:description": [{ "@value": "Hello", "@language": "en" }],
+  },
+  {
+    "o:id": OWN_HTML,
+    "o:renderer": "html",
+    "o:media_type": null,
+    "o:source": null,
+    "o:original_url": null,
+    "o:lang": "zh",
+    thumbnail_display_urls: { medium: "https://files/asset/a.png", large: "https://files/asset/a.png" },
+    data: { html: "&lt;p&gt;头发&lt;/p&gt;" },
+    "dcterms:title": [{ "@value": "展览", "@language": "zh" }],
+  },
+  {
+    "o:id": OTHER_FILE,
+    "o:renderer": "file",
+    "o:media_type": "image/png",
+    "o:source": "other.png",
+    "o:original_url": "https://files/original/other.png",
+    thumbnail_display_urls: { medium: "https://files/medium/other.jpg", large: "https://files/large/other.jpg" },
+  },
+];
+
+const details = itemDetails(rawMedia, record.item.media, record.storyMedia);
+const resolved = resolveStory(record.story, {
+  item: (id) => snapshot.storyItem(id),
+  media: (id) => details.storyMedia[id],
+  title: record.title,
+});
+const block = (type) => resolved.blocks.find((b) => b.type === type);
+
+test("items without a story have none", () => {
+  assert.equal(snapshot.records.get(LINKED).story, null);
+  assert.deepEqual(snapshot.records.get(LINKED).storyMedia, []);
+});
+
+test("all blocks are kept in order, including empty and unknown ones", () => {
+  assert.equal(resolved.theme, "light");
+  assert.deepEqual(
+    resolved.blocks.map(({ type }) => type),
+    ["header", "gallery", "text", "linked_resources", "media", "future_block"],
+  );
+  assert.deepEqual(block("media").data, { layout: "default", show_title: true });
+  assert.deepEqual(block("future_block").data, { anything: [1, 2] });
+});
+
+test("story media ids are collected and fetched with the item's own media", () => {
+  assert.deepEqual(record.storyMedia, [OWN_FILE, OWN_HTML, OTHER_FILE, MISSING_MEDIA]);
+  // media of other items don't leak into the item's own media or html
+  assert.deepEqual(details.media.map(({ filename }) => filename), ["photo.webp"]);
+  assert.deepEqual(details.html, { zh: "<p>头发</p>", "zh-hk": "<p>頭髮</p>" });
+  assert.deepEqual(Object.keys(details.storyMedia).map(Number), [OWN_FILE, OWN_HTML, OTHER_FILE]);
+});
+
+test("media references are resolved, unresolved ones stay { id }", () => {
+  assert.deepEqual(block("header").data.media, {
+    id: OWN_FILE,
+    renderer: "file",
+    type: "image/webp",
+    filename: "photo.webp",
+    url: "https://files/original/photo.webp",
+    thumbnail: "https://files/medium/photo.jpg",
+    thumbnailLarge: "https://files/large/photo.jpg",
+    title: { en: "A photo" },
+    description: { en: "Hello" },
+  });
+  const [html, other, missing] = block("gallery").data.media;
+  assert.deepEqual(html, {
+    id: OWN_HTML,
+    renderer: "html",
+    thumbnail: "https://files/asset/a.png",
+    thumbnailLarge: "https://files/asset/a.png",
+    title: { zh: "展览", "zh-hk": "展覽" },
+  });
+  assert.equal(other.filename, "other.png");
+  assert.deepEqual(missing, { id: MISSING_MEDIA });
+});
+
+test("linked items are cards with descriptions, unresolved ones stay { id }", () => {
+  const [linked, missing] = block("linked_resources").data.items;
+  assert.equal(linked.id, LINKED);
+  assert.equal(linked.title, "Linked item");
+  assert.equal(linked.thumbnail, `https://files/${LINKED}.jpg`);
+  assert.deepEqual(linked.description, { en: "Linked description" });
+  assert.deepEqual(missing, { id: MISSING_ITEM });
+});
+
+test("header title falls back to the item title per language", () => {
+  assert.deepEqual(block("header").data.title, { en: "Story item", zh: "故事", "zh-hk": "故事" });
+
+  const partial = resolveStory(
+    { blocks: [{ type: "header", data: { title: { en: "Own title" } } }] },
+    { item: () => undefined, media: () => undefined, title: { en: "Item", zh: "条目" } },
+  );
+  assert.deepEqual(partial.blocks[0].data.title, { en: "Own title", zh: "条目" });
+
+  const empty = resolveStory(
+    { blocks: [{ type: "header", data: { title: {} } }] },
+    { item: () => undefined, media: () => undefined, title: "Item" },
+  );
+  assert.equal(empty.blocks[0].data.title, "Item");
+});
+
+test("story texts get the missing Chinese script and mark convertedFrom", () => {
+  assert.equal(block("text").data.text["zh-hk"], "關於頭髮的故事");
+  assert.equal(record.convertedFrom["zh-hk"], "zh");
+  assert.equal(localizeObject(block("text"), "zh-hk").data.text, "關於頭髮的故事");
+});
+
+test("the stored story is not mutated by resolving", () => {
+  assert.deepEqual(record.story.blocks[0].data.media, { id: OWN_FILE });
+  assert.equal(record.story.blocks[0].data.title, undefined);
+});
+
+test("story texts are searchable, snippets have no Markdown", () => {
+  const result = queryItems(snapshot, { search: "footnote", lang: "en" });
+  assert.deepEqual(result.items.map(({ id }) => id), [STORY_ITEM]);
+  // snippets of tagged texts are language maps
+  const [{ snippet }] = result.items[0].snippets;
+  assert.match(snippet.en, /about hair\s+a footnote/);
+  assert.doesNotMatch(snippet.en, /[*[\]^]|https:/);
+
+  assert.deepEqual(
+    queryItems(snapshot, { search: "头发" }).items.map(({ id }) => id),
+    [STORY_ITEM],
+  );
+});
+
+test("Markdown is stripped for search", () => {
+  assert.equal(
+    stripMarkdown("A **bold** [link](https://x.org) and ![img](a.png)^[note] > quote"),
+    "A bold link and img note  quote",
+  );
+});
+
+test("story media without a title or thumbnail omit those fields", () => {
+  assert.deepEqual(normalizeStoryMedia({ "o:id": 5, "o:renderer": "file", "o:alt_text": "" }), {
+    id: 5,
+    renderer: "file",
+  });
+});

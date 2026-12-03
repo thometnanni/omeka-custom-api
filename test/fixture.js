@@ -30,6 +30,8 @@ export function rawItem({
   theme = [],
   partOf,
   itemSets = [],
+  media = [],
+  story,
 }) {
   // strings are untagged, objects map languages to values
   const values = (value) =>
@@ -43,7 +45,7 @@ export function rawItem({
     "o:created": time(created),
     "o:modified": time(modified),
     "o:item_set": itemSets.map((set) => ({ "o:id": set })),
-    "o:media": [],
+    "o:media": media.map((m) => ({ "o:id": m })),
     thumbnail_display_urls: { medium: `https://files/${id}.jpg`, large: `https://files/${id}-l.jpg` },
     "dcterms:title": titles,
     ...(date && { "dcterms:date": [date].flat().map((d) => literal(d)) }),
@@ -53,6 +55,7 @@ export function rawItem({
     ...(objectType.length && { "curation:category": objectType.map((c) => link(c)) }),
     ...(theme.length && { "curation:theme": theme.map((c) => link(c)) }),
     ...(partOf && { "dcterms:isPartOf": [link(partOf)] }),
+    ...(story && { "o-module-stories:story": story }),
   };
 }
 

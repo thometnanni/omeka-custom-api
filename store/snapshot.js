@@ -9,7 +9,8 @@ import {
   normalizeType,
   normalizeValue,
 } from "../utils/normalize.js";
-import { localizeObject } from "../utils/helper.js";
+import { localizeObject, omitNullish } from "../utils/helper.js";
+import { normalizeStory } from "../utils/story.js";
 import { COLLATORS, SUPPORTED_LANGUAGES } from "../utils/languages.js";
 import { fold } from "../query/search.js";
 import { convertTo, hasHan } from "../utils/chinese.js";
@@ -67,7 +68,10 @@ function prepareItem(raw) {
       }));
   const descriptions = foldTexts("dcterms:description");
   const texts = foldTexts("extracttext:extracted_text");
-  search.description = descriptions.map(({ folded }) => folded);
+  // story texts are searched and shown in snippets like descriptions
+  const story = normalizeStory(raw);
+  const storyTexts = story?.searchTexts ?? [];
+  search.description = [...descriptions, ...storyTexts].map(({ folded }) => folded);
   search.text = texts.map(({ folded }) => folded);
 
   prep = {
@@ -100,8 +104,12 @@ function prepareItem(raw) {
       ...["dcterms:title", "dcterms:alternative", "dcterms:description"].map(
         (property) => convertedLanguages(raw[property]),
       ),
+      story?.convertedFrom,
     ),
-    snippetSources: [...descriptions, ...texts],
+    story: story?.story ?? null,
+    // media referenced by the story, fetched with the item's own media
+    storyMedia: story?.mediaIds ?? [],
+    snippetSources: [...descriptions, ...storyTexts, ...texts],
     search: Object.fromEntries(
       Object.entries(search).map(([field, values]) => [
         field,
@@ -220,6 +228,15 @@ export function buildSnapshot(rawItems, rawPages = []) {
         description: true,
         heroes: true,
         items: reverse.has(id) ? [...reverse.get(id)].sort((a, b) => a - b) : null,
+      });
+    },
+    // an item as referenced by a story: its card with the description
+    storyItem(id) {
+      const record = records.get(id);
+      if (record == null) return undefined;
+      return omitNullish({
+        ...record.item,
+        description: normalizeValue(record.raw["dcterms:description"]),
       });
     },
   };
