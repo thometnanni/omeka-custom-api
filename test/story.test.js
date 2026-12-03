@@ -14,6 +14,7 @@ const OWN_FILE = 10;
 const OWN_HTML = 11;
 const OTHER_FILE = 12;
 const MISSING_MEDIA = 998;
+const LINKED_FILE = 13;
 
 const story = {
   theme: "light",
@@ -28,7 +29,14 @@ const story = {
     },
     {
       type: "text",
-      data: { text: { zh: "关于头发的故事", en: "A *story* about [hair](https://example.org)^[a footnote]" } },
+      data: {
+        text: {
+          zh: "关于头发的故事",
+          en:
+            "A *story* about [hair](https://example.org)^[a footnote with [a link](99)]. " +
+            "See [the linked item](2), [a photo](./13), [gone](999) and [a part](#part).",
+        },
+      },
     },
     { type: "linked_resources", data: { layout: "list", items: [{ "o:id": LINKED }, { "o:id": MISSING_ITEM }] } },
     { type: "media", data: { layout: "default", show_title: true } },
@@ -79,12 +87,24 @@ const rawMedia = [
     "o:original_url": "https://files/original/other.png",
     thumbnail_display_urls: { medium: "https://files/medium/other.jpg", large: "https://files/large/other.jpg" },
   },
+  {
+    "o:id": LINKED_FILE,
+    "o:item": { "o:id": 77 },
+    "o:renderer": "file",
+    "o:media_type": "image/jpeg",
+    "o:source": "linked.jpg",
+    thumbnail_display_urls: { medium: "https://files/medium/linked.jpg" },
+  },
 ];
 
-const details = itemDetails(rawMedia, record.item.media, record.storyMedia);
+// as in the route: linked ids that aren't items may be media
+const linkIds = record.storyLinkIds.filter((id) => !snapshot.records.has(id));
+const details = itemDetails(rawMedia, record.item.media, [...record.storyMedia, ...linkIds]);
+const page = { kind: "external", url: "https://example.org/", title: "Example" };
 const resolved = resolveStory(record.story, {
   item: (id) => snapshot.storyItem(id),
   media: (id) => details.storyMedia[id],
+  page: (url) => (url === "https://example.org" ? page : null),
   title: record.title,
 });
 const block = (type) => resolved.blocks.find((b) => b.type === type);
@@ -109,7 +129,7 @@ test("story media ids are collected and fetched with the item's own media", () =
   // media of other items don't leak into the item's own media or html
   assert.deepEqual(details.media.map(({ filename }) => filename), ["photo.webp"]);
   assert.deepEqual(details.html, { zh: "<p>头发</p>", "zh-hk": "<p>頭髮</p>" });
-  assert.deepEqual(Object.keys(details.storyMedia).map(Number), [OWN_FILE, OWN_HTML, OTHER_FILE]);
+  assert.deepEqual(Object.keys(details.storyMedia).map(Number), [OWN_FILE, OWN_HTML, OTHER_FILE, LINKED_FILE]);
 });
 
 test("media references are resolved, unresolved ones stay { id }", () => {
@@ -186,11 +206,43 @@ test("story texts are searchable, snippets have no Markdown", () => {
   );
 });
 
+test("Markdown links are collected, without footnotes", () => {
+  assert.deepEqual(record.storyLinkIds, [LINKED, LINKED_FILE, MISSING_ITEM]);
+  assert.deepEqual(record.storyLinkUrls, ["https://example.org"]);
+});
+
+test("text blocks get their links resolved by href", () => {
+  const { links } = block("text").data;
+  // integer-like keys come first in JS objects, so order isn't meaningful
+  assert.deepEqual(Object.keys(links).sort(), ["./13", "2", "999", "https://example.org"]);
+  assert.deepEqual(links["https://example.org"], page);
+  assert.equal(links["2"].kind, "item");
+  assert.equal(links["2"].title, "Linked item");
+  assert.deepEqual(links["2"].description, { en: "Linked description" });
+  assert.deepEqual(links["./13"], {
+    kind: "media",
+    id: LINKED_FILE,
+    item: 77,
+    renderer: "file",
+    type: "image/jpeg",
+    filename: "linked.jpg",
+    thumbnail: "https://files/medium/linked.jpg",
+  });
+  assert.deepEqual(links["999"], { id: MISSING_ITEM });
+  // other blocks get no links
+  assert.equal(block("header").data.links, undefined);
+
+  // a failed preview keeps the url
+  const failed = resolveStory(record.story, { item: () => undefined, media: () => undefined, page: () => null });
+  assert.deepEqual(failed.blocks[2].data.links["https://example.org"], { kind: "external", url: "https://example.org" });
+});
+
 test("Markdown is stripped for search", () => {
   assert.equal(
     stripMarkdown("A **bold** [link](https://x.org) and ![img](a.png)^[note] > quote"),
     "A bold link and img note  quote",
   );
+  assert.equal(stripMarkdown("a^[note with [link](1)] and \\[kept\\] 5\\*3"), "a note with link and [kept] 5*3");
 });
 
 test("story media without a title or thumbnail omit those fields", () => {

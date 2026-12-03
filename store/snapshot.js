@@ -109,6 +109,9 @@ function prepareItem(raw) {
     story: story?.story ?? null,
     // media referenced by the story, fetched with the item's own media
     storyMedia: story?.mediaIds ?? [],
+    // resource ids and external urls linked from the story's Markdown
+    storyLinkIds: story?.linkIds ?? [],
+    storyLinkUrls: story?.linkUrls ?? [],
     snippetSources: [...descriptions, ...storyTexts, ...texts],
     search: Object.fromEntries(
       Object.entries(search).map(([field, values]) => [

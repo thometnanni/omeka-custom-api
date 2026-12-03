@@ -20,6 +20,8 @@ const env = {
   RESPONSE_CACHE_MB: 64,
   MEDIA_CACHE_MB: 64,
   SCRIPT_CACHE_MB: 64,
+  LINK_CACHE_MB: 16,
+  LINK_PREVIEW_TIMEOUT: 4000, // ms per external page
   ...process.env,
 };
 
@@ -35,6 +37,8 @@ const numeric = [
   "RESPONSE_CACHE_MB",
   "MEDIA_CACHE_MB",
   "SCRIPT_CACHE_MB",
+  "LINK_CACHE_MB",
+  "LINK_PREVIEW_TIMEOUT",
 ];
 for (const key of numeric) env[key] = Number(env[key]);
 
@@ -58,4 +62,6 @@ export const {
   RESPONSE_CACHE_MB,
   MEDIA_CACHE_MB,
   SCRIPT_CACHE_MB,
+  LINK_CACHE_MB,
+  LINK_PREVIEW_TIMEOUT,
 } = env;

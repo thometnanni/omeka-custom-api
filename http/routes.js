@@ -4,6 +4,7 @@ import { normalizeLang } from "../utils/languages.js";
 import { queryItems } from "../query/items.js";
 import { parseSearch } from "../query/search.js";
 import { NO_DETAILS, getItemDetails } from "../store/media.js";
+import { getLinkPreviews } from "../store/links.js";
 import { resolveStory } from "../utils/story.js";
 import { omekaRequestCount } from "../omeka/client.js";
 import { fullSync, getSnapshot, onSwap } from "../store/sync.js";
@@ -98,19 +99,24 @@ export function routes(server) {
   server.get("/item/:id", { schema: itemParams }, async (req, reply) => {
     const { id } = req.params;
     const { lang } = req.query;
-    const record = getSnapshot().records.get(id);
+    const { records } = getSnapshot();
+    const record = records.get(id);
     if (record == null) return notFound(reply);
 
-    // media are fetched from Omeka on the first request, then cached until the item changes
-    let details;
+    // media are fetched from Omeka on the first request, then cached until the
+    // item changes; ids linked from the story that aren't items may be media
+    const linkIds = record.storyLinkIds.filter((ref) => !records.has(ref));
     let complete = true;
-    try {
-      details = await getItemDetails(record);
-    } catch (err) {
-      console.error(`Failed to fetch media of item ${id}:`, err);
-      details = NO_DETAILS;
-      complete = false;
-    }
+    const [details, links] = await Promise.all([
+      getItemDetails(record, linkIds).catch((err) => {
+        console.error(`Failed to fetch media of item ${id}:`, err);
+        complete = false;
+        return NO_DETAILS;
+      }),
+      // external pages linked from the story, cached per url
+      getLinkPreviews(record.storyLinkUrls),
+    ]);
+    if (!links.complete) complete = false;
 
     const snapshot = getSnapshot();
     const current = snapshot.records.get(id);
@@ -128,6 +134,7 @@ export function routes(server) {
               resolveStory(current.story, {
                 item: (ref) => snapshot.storyItem(ref),
                 media: (ref) => details.storyMedia[ref],
+                page: (url) => links.previews[url],
                 title: current.title,
               }),
           },
@@ -137,7 +144,7 @@ export function routes(server) {
         lang,
       );
 
-    // don't cache responses without media, or with media of an outdated item
+    // don't cache responses without media or link previews, or with media of an outdated item
     if (!complete || current?.modified !== record.modified) {
       return current ? sendJson(reply, body()) : notFound(reply);
     }
