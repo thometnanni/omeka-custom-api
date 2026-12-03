@@ -7,6 +7,7 @@ import {
   overwriteFileUrl,
 } from "./normalize.js";
 import { fold } from "../query/search.js";
+import { extractHrefs, extractLinks, isExternal, resourceId } from "./markdown.js";
 
 export const STORY_PROPERTY = "o-module-stories:story";
 
@@ -19,7 +20,8 @@ const REFERENCES = { media: "media", items: "item" };
  * - references ({ "o:id": n }) in `media` and `items` become { id: n }
  * - language maps get the missing Chinese script
  * @param {Object} raw - raw item from the Omeka API
- * @returns {{story: Object, mediaIds: number[], convertedFrom: Object.<string, string>,
+ * @returns {{story: Object, mediaIds: number[], linkIds: number[], linkUrls: string[],
+ *   convertedFrom: Object.<string, string>,
  *   searchTexts: {text:string, folded:string, lang:string}[]}|null}
  *   null if the item has no story
  */
@@ -70,9 +72,14 @@ export function normalizeStory(raw) {
     isPlainObject(block?.data) ? { ...block, data: normalizeData(block.data) } : block,
   );
 
+  // resources and external pages linked from Markdown, resolved per request
+  const links = extractLinks(blocks.flatMap(markdownTexts));
+
   return {
     story: { ...source, blocks },
     mediaIds: [...mediaIds],
+    linkIds: links.ids,
+    linkUrls: links.urls,
     convertedFrom,
     searchTexts,
   };
@@ -81,13 +88,14 @@ export function normalizeStory(raw) {
 /**
  * Resolve the references of a normalized story per request. References that
  * can't be resolved (private, deleted or missing) stay { id }. The header
- * title falls back to the item title, per language.
+ * title falls back to the item title, per language. Text blocks get `links`:
+ * their Markdown links to resources and external pages by href, see resolveLink.
  * @param {Object} story - normalized story, not mutated
  * @param {{item: (id:number) => Object|undefined, media: (id:number) => Object|undefined,
- *   title: *}} resolve
+ *   page?: (url:string) => Object|null|undefined, title: *}} resolve
  * @returns {Object}
  */
-export function resolveStory(story, { item, media, title }) {
+export function resolveStory(story, { item, media, page, title }) {
   const lookups = { media, item };
   return {
     ...story,
@@ -104,9 +112,38 @@ export function resolveStory(story, { item, media, title }) {
         const value = withFallback(data.title, title);
         if (value != null) data.title = value;
       }
+      const hrefs = [...new Set(markdownTexts(block).flatMap(extractHrefs))];
+      const links = Object.fromEntries(
+        hrefs
+          .map((href) => [href, resolveLink(href, { item, media, page })])
+          .filter(([, link]) => link != null),
+      );
+      if (Object.keys(links).length > 0) data.links = links;
       return { ...block, data };
     }),
   };
+}
+
+/**
+ * Resolve a Markdown link. Items and media share one id space, so a resource
+ * id is an item if the snapshot has one, otherwise a media. Other relative
+ * links and mailto are not resolved.
+ * @param {string} href
+ * @param {{item: Function, media: Function, page?: Function}} lookups
+ * @returns {Object|null} { kind: "item"|"media"|"external", ... }, { id } or
+ *   { kind: "external", url } if unresolved, null if not resolvable
+ */
+export function resolveLink(href, { item, media, page }) {
+  const id = resourceId(href);
+  if (id != null) {
+    const found = item?.(id);
+    if (found) return { kind: "item", ...found };
+    const file = media?.(id);
+    if (file) return { kind: "media", ...file };
+    return { id };
+  }
+  if (isExternal(href)) return page?.(href) ?? { kind: "external", url: href };
+  return null;
 }
 
 /**
@@ -118,6 +155,7 @@ export function resolveStory(story, { item, media, title }) {
 export function normalizeStoryMedia(raw) {
   return omitNullish({
     id: raw["o:id"],
+    item: raw["o:item"]?.["o:id"],
     renderer: raw["o:renderer"],
     type: raw["o:media_type"],
     filename: raw["o:source"],
@@ -137,10 +175,18 @@ export function normalizeStoryMedia(raw) {
  */
 export function stripMarkdown(text) {
   return text
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1") // links and images
-    .replace(/\^\[([^\]]*)\]/g, " $1") // inline footnotes
+    .replace(/\\([\\*_[\]^])/g, (_, ch) => `\0${ch.charCodeAt(0)}\0`) // escapes
+    .replace(/!?\[([^[\]]*)\]\([^)\s]*\)/g, "$1") // links, innermost first
+    .replace(/\^\[([^[\]]*)\]/g, " $1") // inline footnotes, after their links
     .replace(/<[^>]+>/g, "") // inline html
-    .replace(/[*_#>`~]/g, "");
+    .replace(/[*_#>`~]/g, "")
+    .replace(/\0(\d+)\0/g, (_, code) => String.fromCharCode(code));
+}
+
+// Markdown texts of a block: only text blocks hold Markdown
+function markdownTexts(block) {
+  const text = block?.type === "text" ? block.data?.text : null;
+  return isPlainObject(text) ? Object.values(text).filter((t) => typeof t === "string") : [];
 }
 
 function withFallback(value, fallback) {
