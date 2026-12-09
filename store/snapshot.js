@@ -8,6 +8,7 @@ import {
   normalizePage,
   normalizeType,
   normalizeValue,
+  overwriteFileUrl,
 } from "../utils/normalize.js";
 import { localizeObject, omitNullish } from "../utils/helper.js";
 import { normalizeStory } from "../utils/story.js";
@@ -148,6 +149,18 @@ export function buildSnapshot(rawItems, rawPages = []) {
 
   // RECORDS
   const rawById = new Map(rawItems.map((raw) => [raw["o:id"], raw]));
+
+  // item pages show creators with their thumbnails; lists keep title and id
+  const resolveLinkWithThumbnail = (id, name) => {
+    const link = resolveLink(id, name);
+    if (link == null || name !== "creator") return link;
+    const urls = rawById.get(id)?.thumbnail_display_urls;
+    return omitNullish({
+      ...link,
+      thumbnail: overwriteFileUrl(urls?.medium),
+      thumbnailLarge: overwriteFileUrl(urls?.large),
+    });
+  };
   const records = new Map();
   for (const prep of preps.values()) {
     const record = { ...prep, search: { ...prep.search } };
@@ -227,7 +240,7 @@ export function buildSnapshot(rawItems, rawPages = []) {
     fullItem(id) {
       const record = records.get(id);
       if (record == null) return null;
-      return normalizeOmekaFields(record.raw, resolveLink, {
+      return normalizeOmekaFields(record.raw, resolveLinkWithThumbnail, {
         description: true,
         heroes: true,
         items: reverse.has(id) ? [...reverse.get(id)].sort((a, b) => a - b) : null,

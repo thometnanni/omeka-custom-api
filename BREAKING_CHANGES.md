@@ -199,6 +199,12 @@ Story texts are weighted like the description and can appear as snippets. Markdo
 
 External pages are fetched on the first `/item` request and wait at most `LINK_PREVIEW_TIMEOUT` (4000 ms). They're cached per url: previews for 7 days, failures for 1 day, and timeouts or 5xx for 10 minutes, without caching the response, so a later request retries. Private and local addresses are never fetched, and every redirect is checked. `LINK_CACHE_MB` (16) bounds the cache.
 
+## Items (continued)
+
+### 24. Creator thumbnails on `/item/:id`
+
+Creators on `/item/:id` carry `thumbnail` and `thumbnailLarge` (left out when the creator has none). Other linked properties, and items in `/query`, keep `{ id, title }`.
+
 ## Deployment
 
 - **Redis is no longer used.** The `cua_redis` service is gone, and the next `compose down --remove-orphans` removes its container. The old `redis-data` volume can be deleted by hand. `REDIS_HOST`/`REDIS_PORT` are ignored.
