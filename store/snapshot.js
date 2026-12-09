@@ -82,9 +82,10 @@ function prepareItem(raw) {
     isPart: raw["dcterms:isPartOf"] != null,
     created: Date.parse(raw["o:created"]?.["@value"]) || 0,
     modified: raw["o:modified"]?.["@value"] ?? "",
+    // creators misuse dcterms:date for birth/death dates
     years: [
       ...new Set(
-        (raw["dcterms:date"] ?? [])
+        (normalizeType(raw) === "creator" ? [] : (raw["dcterms:date"] ?? []))
           .map((date) => String(date["@value"] ?? "").split("-")[0])
           .filter(Boolean),
       ),

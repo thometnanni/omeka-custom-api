@@ -174,14 +174,17 @@ export function normalizeHtml(items) {
  * @returns {Object}
  */
 export function normalizeOmekaFields(item, resolveLink, include = {}) {
+  const type = normalizeType(item);
   return omitNullish({
     id: item["o:id"],
     title: normalizeValue(item["dcterms:title"]),
     description:
       include.description && normalizeValue(item["dcterms:description"]),
-    type: normalizeType(item),
+    type,
     titleAlt: normalizeValue(item["dcterms:alternative"]),
-    published: normalizeValue(item["dcterms:date"]),
+    // creators misuse dcterms:date for birth/death dates
+    published:
+      type === "creator" ? null : normalizeValue(item["dcterms:date"]),
     media: item["o:media"]?.map((m) => m["o:id"]),
     thumbnail: overwriteFileUrl(item.thumbnail_display_urls?.medium),
     thumbnailLarge: overwriteFileUrl(item.thumbnail_display_urls?.large),
