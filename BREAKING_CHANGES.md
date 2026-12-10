@@ -176,7 +176,7 @@ The frontend highlights `searchTerm` inside snippets. When the query is typed in
 
 Items edited with the Omeka Stories module carry `story: { theme, blocks: [{ type, data }] }`. Other items have `story: null`. Every block is forwarded in its original order, including empty blocks and unknown types, and fields the API doesn't know pass through unchanged.
 
-- **`media` references** (header, media, gallery) resolve to `{ id, renderer, type, filename, url, thumbnail, thumbnailLarge, title, description, altText }`. Fields without a value are left out. Html media come with their asset thumbnail but not their html, which is already in `html`.
+- **`media` references** (header, media, gallery) resolve to `{ id, item, type, filename, url, thumbnail, thumbnailLarge, title, description, altText }`. Fields without a value are left out. `type` is `"image"`, `"video"`, `"pdf"` or `"other"`; image, video and pdf media can be shown from `url`. External videos (mp4) are `"video"`. YouTube and html media are `"other"`: a YouTube media's `url` is its YouTube page, and html media have no `url`. `filename` is only set for uploaded files. Html media come with their asset thumbnail but not their html, which is already in `html`.
 - **`items` references** (linked_resources) resolve to the `/query` item shape plus `description`.
 - **References that can't be resolved** (private, deleted or missing) stay `{ id }`.
 - **The header `title`** falls back to the item title, per language.
@@ -198,6 +198,12 @@ Story texts are weighted like the description and can appear as snippets. Markdo
 - Story media now also carry `item` in header, gallery and media blocks.
 
 External pages are fetched on the first `/item` request and wait at most `LINK_PREVIEW_TIMEOUT` (4000 ms). They're cached per url: previews for 7 days, failures for 1 day, and timeouts or 5xx for 10 minutes, without caching the response, so a later request retries. Private and local addresses are never fetched, and every redirect is checked. `LINK_CACHE_MB` (16) bounds the cache.
+
+## Items (continued)
+
+### 24. Creator thumbnails on `/item/:id`
+
+Creators on `/item/:id` carry `thumbnail` and `thumbnailLarge` (left out when the creator has none). Other linked properties, and items in `/query`, keep `{ id, title }`.
 
 ## Deployment
 

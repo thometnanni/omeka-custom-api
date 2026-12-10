@@ -79,3 +79,23 @@ test("default order is created desc, title ranks per language", () => {
 test("snapshots get distinct generations", () => {
   assert.notEqual(buildSnapshot(items).generation, buildSnapshot(items).generation);
 });
+
+test("item pages show creators with thumbnails, lists don't", () => {
+  assert.deepEqual(snapshot.fullItem(41).creator, [
+    {
+      id: CREATOR_A,
+      title: { en: "Alice Zhang", zh: "张爱丽", "zh-hk": "張愛麗" },
+      thumbnail: `https://files/${CREATOR_A}.jpg`,
+      thumbnailLarge: `https://files/${CREATOR_A}-l.jpg`,
+    },
+    {
+      id: CREATOR_B,
+      title: "Bob Wang",
+      thumbnail: `https://files/${CREATOR_B}.jpg`,
+      thumbnailLarge: `https://files/${CREATOR_B}-l.jpg`,
+    },
+  ]);
+  // other linked types and list items keep title and id
+  assert.deepEqual(snapshot.fullItem(41).objectType, [{ id: TYPE_BOOK, title: "Book" }]);
+  assert.deepEqual(Object.keys(snapshot.records.get(41).item.creator[0]).sort(), ["id", "title"]);
+});
