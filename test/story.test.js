@@ -135,8 +135,7 @@ test("story media ids are collected and fetched with the item's own media", () =
 test("media references are resolved, unresolved ones stay { id }", () => {
   assert.deepEqual(block("header").data.media, {
     id: OWN_FILE,
-    renderer: "file",
-    type: "image/webp",
+    type: "image",
     filename: "photo.webp",
     url: "https://files/original/photo.webp",
     thumbnail: "https://files/medium/photo.jpg",
@@ -147,7 +146,7 @@ test("media references are resolved, unresolved ones stay { id }", () => {
   const [html, other, missing] = block("gallery").data.media;
   assert.deepEqual(html, {
     id: OWN_HTML,
-    renderer: "html",
+    type: "other",
     thumbnail: "https://files/asset/a.png",
     thumbnailLarge: "https://files/asset/a.png",
     title: { zh: "展览", "zh-hk": "展覽" },
@@ -173,6 +172,15 @@ test("header title falls back to the item title per language", () => {
     { item: () => undefined, media: () => undefined, title: { en: "Item", zh: "条目" } },
   );
   assert.deepEqual(partial.blocks[0].data.title, { en: "Own title", zh: "条目" });
+
+  // headers without settings have no data, or an empty PHP array
+  for (const header of [{ type: "header" }, { type: "header", data: [] }]) {
+    const bare = resolveStory(
+      { blocks: [header] },
+      { item: () => undefined, media: () => undefined, title: { en: "Item" } },
+    );
+    assert.deepEqual(bare.blocks[0], { type: "header", data: { title: { en: "Item" } } });
+  }
 
   const empty = resolveStory(
     { blocks: [{ type: "header", data: { title: {} } }] },
@@ -223,8 +231,7 @@ test("text blocks get their links resolved by href", () => {
     kind: "media",
     id: LINKED_FILE,
     item: 77,
-    renderer: "file",
-    type: "image/jpeg",
+    type: "image",
     filename: "linked.jpg",
     thumbnail: "https://files/medium/linked.jpg",
   });
@@ -248,6 +255,20 @@ test("Markdown is stripped for search", () => {
 test("story media without a title or thumbnail omit those fields", () => {
   assert.deepEqual(normalizeStoryMedia({ "o:id": 5, "o:renderer": "file", "o:alt_text": "" }), {
     id: 5,
-    renderer: "file",
+    type: "other",
   });
+});
+
+test("story media get a simple type", () => {
+  const media = (raw) => normalizeStoryMedia({ "o:id": 1, ...raw });
+  assert.equal(media({ "o:renderer": "file", "o:media_type": "image/png" }).type, "image");
+  assert.equal(media({ "o:renderer": "file", "o:media_type": "video/mp4" }).type, "video");
+  assert.equal(media({ "o:renderer": "file", "o:media_type": "application/pdf" }).type, "pdf");
+  assert.equal(media({ "o:renderer": "file", "o:media_type": "audio/mpeg" }).type, "other");
+  assert.equal(media({ "o:renderer": "html", "o:media_type": null }).type, "other");
+
+  const video = media({ "o:renderer": "external_video", "o:media_type": "video/mp4", "o:source": "https://x.org/a.mp4" });
+  assert.deepEqual(video, { id: 1, type: "video", url: "https://x.org/a.mp4" });
+  const youtube = media({ "o:renderer": "youtube", "o:media_type": null, "o:source": "https://www.youtube.com/watch?v=x" });
+  assert.deepEqual(youtube, { id: 1, type: "other", url: "https://www.youtube.com/watch?v=x" });
 });

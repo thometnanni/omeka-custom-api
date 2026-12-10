@@ -100,7 +100,9 @@ export function resolveStory(story, { item, media, page, title }) {
   return {
     ...story,
     blocks: story.blocks.map((block) => {
-      if (!isPlainObject(block?.data)) return block;
+      // a header without settings has no data, but still gets the item title
+      const isHeader = block?.type === "header";
+      if (!isPlainObject(block?.data) && !(isHeader && isEmpty(block.data))) return block;
       const data = { ...block.data };
       for (const [key, kind] of Object.entries(REFERENCES)) {
         if (!(key in data)) continue;
@@ -108,7 +110,7 @@ export function resolveStory(story, { item, media, page, title }) {
           isPlainObject(ref) && ref.id != null ? { ...lookups[kind]?.(ref.id), ...ref } : ref;
         data[key] = Array.isArray(data[key]) ? data[key].map(resolve) : resolve(data[key]);
       }
-      if (block.type === "header") {
+      if (isHeader) {
         const value = withFallback(data.title, title);
         if (value != null) data.title = value;
       }
@@ -147,19 +149,37 @@ export function resolveLink(href, { item, media, page }) {
 }
 
 /**
+ * Simple media type for the frontend: "image", "video" and "pdf" can be shown
+ * from `url`. Everything else, including html and YouTube media, is "other".
+ * @param {Object} raw - raw media from the Omeka API
+ * @returns {"image"|"video"|"pdf"|"other"}
+ */
+export function storyMediaType(raw) {
+  const renderer = raw["o:renderer"];
+  const mime = raw["o:media_type"] ?? "";
+  if (renderer === "external_video") return "video";
+  if (renderer !== "file") return "other";
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime === "application/pdf") return "pdf";
+  return "other";
+}
+
+/**
  * Normalize a raw Omeka media for stories. Html media are shown by their
  * asset thumbnail, so their html is left out.
  * @param {Object} raw - raw media from the Omeka API
  * @returns {Object}
  */
 export function normalizeStoryMedia(raw) {
+  const isFile = raw["o:renderer"] === "file";
   return omitNullish({
     id: raw["o:id"],
     item: raw["o:item"]?.["o:id"],
-    renderer: raw["o:renderer"],
-    type: raw["o:media_type"],
-    filename: raw["o:source"],
-    url: overwriteFileUrl(raw["o:original_url"]),
+    type: storyMediaType(raw),
+    filename: isFile ? raw["o:source"] : null,
+    // files have an original, external videos and YouTube only their source
+    url: isFile ? overwriteFileUrl(raw["o:original_url"]) : raw["o:source"],
     thumbnail: overwriteFileUrl(raw.thumbnail_display_urls?.medium),
     thumbnailLarge: overwriteFileUrl(raw.thumbnail_display_urls?.large),
     title: normalizeValue(raw["dcterms:title"]),
@@ -207,6 +227,11 @@ function isLanguageMap(value) {
       ([lang, text]) => SUPPORTED_LANGUAGES.includes(lang.toLowerCase()) && typeof text === "string",
     )
   );
+}
+
+// missing data, or an empty PHP array
+function isEmpty(value) {
+  return value == null || (Array.isArray(value) && value.length === 0);
 }
 
 function isPlainObject(value) {

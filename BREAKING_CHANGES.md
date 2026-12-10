@@ -176,7 +176,7 @@ The frontend highlights `searchTerm` inside snippets. When the query is typed in
 
 Items edited with the Omeka Stories module carry `story: { theme, blocks: [{ type, data }] }`. Other items have `story: null`. Every block is forwarded in its original order, including empty blocks and unknown types, and fields the API doesn't know pass through unchanged.
 
-- **`media` references** (header, media, gallery) resolve to `{ id, renderer, type, filename, url, thumbnail, thumbnailLarge, title, description, altText }`. Fields without a value are left out. Html media come with their asset thumbnail but not their html, which is already in `html`.
+- **`media` references** (header, media, gallery) resolve to `{ id, item, type, filename, url, thumbnail, thumbnailLarge, title, description, altText }`. Fields without a value are left out. `type` is `"image"`, `"video"`, `"pdf"` or `"other"`; image, video and pdf media can be shown from `url`. External videos (mp4) are `"video"`. YouTube and html media are `"other"`: a YouTube media's `url` is its YouTube page, and html media have no `url`. `filename` is only set for uploaded files. Html media come with their asset thumbnail but not their html, which is already in `html`.
 - **`items` references** (linked_resources) resolve to the `/query` item shape plus `description`.
 - **References that can't be resolved** (private, deleted or missing) stay `{ id }`.
 - **The header `title`** falls back to the item title, per language.
