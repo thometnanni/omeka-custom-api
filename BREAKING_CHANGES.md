@@ -182,7 +182,7 @@ Items edited with the Omeka Stories module carry `story: { theme, blocks: [{ typ
 - **The header `title`** falls back to the item title, per language.
 - **Block texts are Markdown** language maps. A missing `zh`/`zh-hk` is converted and counts towards `convertedFrom`.
 
-Referenced items are resolved from the current snapshot, so edits to them show up after the next sync. Referenced media are fetched together with the item's own media and cached until the item changes.
+Referenced items are resolved from the current snapshot, so edits to them show up after the next sync. Referenced media are fetched together with the item's own media and cached until the item or one of the media changes.
 
 ### 22. Story texts are searchable
 

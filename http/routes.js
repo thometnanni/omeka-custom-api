@@ -99,12 +99,13 @@ export function routes(server) {
   server.get("/item/:id", { schema: itemParams }, async (req, reply) => {
     const { id } = req.params;
     const { lang } = req.query;
-    const { records } = getSnapshot();
+    const started = getSnapshot();
+    const { records } = started;
     const record = records.get(id);
     if (record == null) return notFound(reply);
 
     // media are fetched from Omeka on the first request, then cached until the
-    // item changes; ids linked from the story that aren't items may be media
+    // item or one of its media changes; ids linked from the story that aren't items may be media
     const linkIds = record.storyLinkIds.filter((ref) => !records.has(ref));
     let complete = true;
     const [details, links] = await Promise.all([
@@ -144,8 +145,9 @@ export function routes(server) {
         lang,
       );
 
-    // don't cache responses without media or link previews, or with media of an outdated item
-    if (!complete || current?.modified !== record.modified) {
+    // don't cache responses without media or link previews, or with media
+    // fetched for an older snapshot: the item or its media may have changed
+    if (!complete || snapshot !== started) {
       return current ? sendJson(reply, body()) : notFound(reply);
     }
     return sendCached(req, reply, snapshot, cacheKey(`/item/${id}`, req.query), body);
