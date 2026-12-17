@@ -127,7 +127,16 @@ test("all blocks are kept in order, including empty and unknown ones", () => {
 test("story media ids are collected and fetched with the item's own media", () => {
   assert.deepEqual(record.storyMedia, [OWN_FILE, OWN_HTML, OTHER_FILE, MISSING_MEDIA]);
   // media of other items don't leak into the item's own media or html
-  assert.deepEqual(details.media.map(({ filename }) => filename), ["photo.webp"]);
+  assert.deepEqual(details.media, [
+    {
+      filename: "photo.webp",
+      url: "https://files/original/photo.webp",
+      type: "image/webp",
+      title: { en: "A photo" },
+      thumbnail: "https://files/medium/photo.jpg",
+      thumbnailLarge: "https://files/large/photo.jpg",
+    },
+  ]);
   assert.deepEqual(details.html, { zh: "<p>头发</p>", "zh-hk": "<p>頭髮</p>" });
   assert.deepEqual(Object.keys(details.storyMedia).map(Number), [OWN_FILE, OWN_HTML, OTHER_FILE, LINKED_FILE]);
 });

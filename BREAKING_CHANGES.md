@@ -205,6 +205,10 @@ External pages are fetched on the first `/item` request and wait at most `LINK_P
 
 Creators on `/item/:id` carry `thumbnail` and `thumbnailLarge` (left out when the creator has none). Other linked properties, and items in `/query`, keep `{ id, title }`.
 
+### 25. Media thumbnails on `/item/:id`
+
+Entries of `media` on `/item/:id` carry `thumbnail` and `thumbnailLarge` (Omeka's medium and large thumbnails, left out when the media has none). The other fields are unchanged.
+
 ## Deployment
 
 - **Redis is no longer used.** The `cua_redis` service is gone, and the next `compose down --remove-orphans` removes its container. The old `redis-data` volume can be deleted by hand. `REDIS_HOST`/`REDIS_PORT` are ignored.
