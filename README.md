@@ -6,13 +6,13 @@ A read-only API in front of an Omeka S instance. It keeps a snapshot of all publ
 
 - **Snapshot** (`store/snapshot.js`): all raw items are normalized once and indexed (by id, by linked creator/type/theme/era, by year, reverse links, title order per language). Global filters, counts, featured items and heroes are precomputed. A snapshot is immutable and replaced as a whole on every change.
 - **Sync** (`store/sync.js`)
-  - every `SYNC_INTERVAL` seconds: fetch items sorted by modification date until reaching already known ones; rebuild the snapshot if something changed.
+  - every `SYNC_INTERVAL` seconds: fetch items sorted by modification date until reaching already known ones, and media the same way; rebuild the snapshot if something changed. Editing a media doesn't change its item's `o:modified`, so edited media are reported to the media cache instead.
   - if Omeka reports a different number of items than expected (deleted or unpublished items), every `FULL_SYNC_INTERVAL` seconds, or on `/flush`: fetch all items and site pages. Site pages are only refreshed this way, as some embed megabytes of base64 images.
   - after each change the snapshot is written to `EXPORT_PATH` (served by `/export`) and loaded from there on startup, so a restart serves immediately and catches up in the background.
 - **Queries** (`query/`): filtering, search, sorting, facets and pagination run on the snapshot. Search folds case, diacritics and full-width characters and ranks title matches above description and text matches.
 - **HTTP** (`http/`): query strings are validated (unknown params are dropped, invalid ones get a 400). Serialized responses are kept in an LRU cache that is cleared on every snapshot change, and sent with `Cache-Control` and `ETag` headers.
 - **Chinese scripts** (`utils/chinese.js`): when a value exists only in `zh` (simplified) or `zh-hk` (traditional), the other script is generated with OpenCC (s2hkp / hk2sp). This happens when the snapshot is built, so requests only pick the stored value. Untagged text and search snippets are converted per request for `zh` / `zh-hk`. `/item` reports converted text with `convertedFrom`. Search folds traditional to simplified characters, so both scripts match.
-- **Media** (`store/media.js`): `/item` fetches the media of an item from Omeka on the first request and caches them until the item is modified. Only ids in the snapshot are fetched.
+- **Media** (`store/media.js`): `/item` fetches the media of an item from Omeka on the first request and caches them until the item or one of its media is modified. Full syncs drop the whole cache. Only ids in the snapshot are fetched.
 
 ## Routes
 

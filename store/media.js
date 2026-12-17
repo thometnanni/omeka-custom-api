@@ -11,6 +11,29 @@ const cache = new LRU(
 );
 const inflight = new Map();
 
+// Editing a media doesn't change its item's o:modified, so sync reports media
+// edits here: id → o:modified of media edited since the cache was cleared.
+let mediaVersions = new Map();
+// bumped on every clear, so requests in flight during a clear aren't reused
+let epoch = 0;
+
+/**
+ * Record edited media, so cached details that include them are refetched.
+ * @param {Iterable<[number, string]>} changes - media ids and their o:modified
+ */
+export function mediaChanged(changes) {
+  for (const [id, modified] of changes) mediaVersions.set(id, modified);
+}
+
+/**
+ * Drop all cached media, e.g. on a full sync.
+ */
+export function clearMediaCache() {
+  cache.clear();
+  mediaVersions = new Map();
+  epoch++;
+}
+
 /**
  * @typedef {Object} ItemDetails
  * @property {Object[]|null} media - the item's own file media
@@ -32,8 +55,9 @@ export const NO_DETAILS = Object.freeze({
 /**
  * Media, html blocks and story media of an item, sent with /item. Only called
  * for items in the snapshot, so only ids the item references reach Omeka.
- * Cached by id, modification date and linked ids, so editing an item, or a
- * linked item turning private, invalidates its entry.
+ * Cached by id, modification date, linked ids and the versions of edited
+ * media, so editing an item or one of its media, or a linked item turning
+ * private, invalidates its entry.
  * @param {{id:number, modified:string, item:{media?:number[]}, storyMedia?:number[]}} record
  * @param {number[]} [linkIds] - ids linked from the story's Markdown that are
  *   not items in the snapshot, so possibly media; ids of other resources
@@ -46,7 +70,10 @@ export async function getItemDetails(record, linkIds = []) {
   const ids = [...new Set([...own, ...story])];
   if (ids.length === 0) return NO_DETAILS;
 
-  const key = `${record.id}:${record.modified}:${linkIds.join(",")}`;
+  const versions = ids
+    .filter((id) => mediaVersions.has(id))
+    .map((id) => `${id}@${mediaVersions.get(id)}`);
+  const key = `${epoch}:${record.id}:${record.modified}:${linkIds.join(",")}:${versions.join(",")}`;
   const cached = cache.get(key);
   if (cached) return cached;
 

@@ -127,12 +127,15 @@ export function normalizeMedia(items) {
         "o:original_url": url,
         "o:media_type": type,
         "dcterms:title": title,
+        thumbnail_display_urls: thumbnails,
       }) =>
         omitNullish({
           filename,
           url: overwriteFileUrl(url),
           type,
           title: normalizeValue(title) ?? filename?.replace(/^.+\//, ""),
+          thumbnail: overwriteFileUrl(thumbnails?.medium),
+          thumbnailLarge: overwriteFileUrl(thumbnails?.large),
         }),
     );
 

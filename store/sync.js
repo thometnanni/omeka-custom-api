@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import { dirname } from "path";
 import { omekaGet, omekaGetAll } from "../omeka/client.js";
 import { buildSnapshot } from "./snapshot.js";
+import { clearMediaCache, mediaChanged } from "./media.js";
 import {
   EXPORT_PATH,
   FULL_SYNC_INTERVAL,
@@ -17,6 +18,11 @@ let snapshot = null;
 let rawItems = new Map();
 let rawPages = [];
 const listeners = [];
+// media are only fetched on demand, but their edits don't change their item's
+// o:modified, so they are tracked separately: the newest o:modified seen, and
+// the media at that time, so they aren't reported twice
+let mediaWatermark = null;
+let mediaAtWatermark = new Map();
 
 /**
  * The current snapshot. Never mutated; replaced on every change.
@@ -70,7 +76,8 @@ export function fullSync() {
 }
 
 /**
- * Fetch items modified since the last sync and update the snapshot.
+ * Fetch items and media modified since the last sync and update the snapshot.
+ * Edited media invalidate the cached media of the items that show them.
  * Falls back to a full sync when items were deleted or unpublished.
  * Site pages are only updated by full syncs.
  * @returns {Promise<void>}
@@ -80,6 +87,7 @@ export function incrementalSync() {
 }
 
 async function runFullSync() {
+  await resetMedia();
   const items = await omekaGetAll("items");
   const pages = await fetchPages();
 
@@ -130,12 +138,68 @@ async function runIncrementalSync() {
     return;
   }
 
-  if (changed.length === 0) return;
+  const changedMedia = await syncMedia();
+  if (changed.length === 0 && changedMedia === 0) return;
 
   changed.forEach((item) => rawItems.set(item["o:id"], item));
-  console.log(`Sync: ${changed.length} changed items`);
+  if (changed.length > 0) console.log(`Sync: ${changed.length} changed items`);
+  if (changedMedia > 0) console.log(`Sync: ${changedMedia} changed media`);
+  if (changedMedia < 0) console.log("Sync: tracking media edits");
+  // a new snapshot also drops cached responses with outdated media
   swap();
-  await writeExport();
+  if (changed.length > 0) await writeExport();
+}
+
+/**
+ * Start tracking media edits from now: remember the newest media and drop
+ * everything cached before.
+ */
+async function resetMedia() {
+  const { data } = await omekaGet(
+    `/media?sort_by=modified&sort_order=desc&per_page=${PER_PAGE}&page=1`,
+  );
+  setMediaWatermark(data);
+  clearMediaCache();
+}
+
+/**
+ * Report media modified since the last sync to the media cache. The first
+ * call only starts tracking.
+ * @returns {Promise<number>} number of changed media; -1 when tracking
+ *   started, since cached media were dropped
+ */
+async function syncMedia() {
+  if (mediaWatermark == null) {
+    await resetMedia();
+    return -1;
+  }
+
+  const newer = [];
+  for (let page = 1; ; page++) {
+    const { data } = await omekaGet(
+      `/media?sort_by=modified&sort_order=desc&per_page=${PER_PAGE}&page=${page}`,
+    );
+    const batch = data.filter((media) => modified(media) >= mediaWatermark);
+    newer.push(...batch);
+    if (batch.length < data.length || data.length < PER_PAGE) break;
+  }
+
+  const changed = newer.filter(
+    (media) => mediaAtWatermark.get(media["o:id"]) !== modified(media),
+  );
+  if (changed.length > 0) setMediaWatermark(newer);
+  mediaChanged(changed.map((media) => [media["o:id"], modified(media)]));
+  return changed.length;
+}
+
+// media sorted newest first
+function setMediaWatermark(media) {
+  mediaWatermark = modified(media[0]);
+  mediaAtWatermark = new Map(
+    media
+      .filter((m) => modified(m) === mediaWatermark)
+      .map((m) => [m["o:id"], mediaWatermark]),
+  );
 }
 
 /**

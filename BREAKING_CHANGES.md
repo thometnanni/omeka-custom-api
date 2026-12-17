@@ -182,7 +182,7 @@ Items edited with the Omeka Stories module carry `story: { theme, blocks: [{ typ
 - **The header `title`** falls back to the item title, per language.
 - **Block texts are Markdown** language maps. A missing `zh`/`zh-hk` is converted and counts towards `convertedFrom`.
 
-Referenced items are resolved from the current snapshot, so edits to them show up after the next sync. Referenced media are fetched together with the item's own media and cached until the item changes.
+Referenced items are resolved from the current snapshot, so edits to them show up after the next sync. Referenced media are fetched together with the item's own media and cached until the item or one of the media changes.
 
 ### 22. Story texts are searchable
 
@@ -204,6 +204,10 @@ External pages are fetched on the first `/item` request and wait at most `LINK_P
 ### 24. Creator thumbnails on `/item/:id`
 
 Creators on `/item/:id` carry `thumbnail` and `thumbnailLarge` (left out when the creator has none). Other linked properties, and items in `/query`, keep `{ id, title }`.
+
+### 25. Media thumbnails on `/item/:id`
+
+Entries of `media` on `/item/:id` carry `thumbnail` and `thumbnailLarge` (Omeka's medium and large thumbnails, left out when the media has none). The other fields are unchanged.
 
 ## Deployment
 
